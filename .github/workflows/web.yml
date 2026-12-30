@@ -1,0 +1,44 @@
+name: Web-Version bauen
+on:
+  push:
+    branches: [main]
+    paths: ['**.gd', 'main.tscn', 'project.godot', 'export_presets.cfg', 'net.js', '.github/workflows/web.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Godot 4.8 laden
+        run: |
+          base=https://github.com/godotengine/godot-builds/releases/download/4.8-stable
+          wget -q $base/Godot_v4.8-stable_linux.x86_64.zip -O /tmp/godot.zip
+          wget -q $base/Godot_v4.8-stable_export_templates.tpz -O /tmp/templates.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          mkdir -p ~/.local/share/godot/export_templates/4.8.stable
+          unzip -q -j /tmp/templates.zip -d ~/.local/share/godot/export_templates/4.8.stable
+      - name: Exportieren
+        run: |
+          godot=/tmp/godot/Godot_v4.8-stable_linux.x86_64
+          mkdir -p web
+          $godot --headless --import 2>&1 | tee log.txt
+          $godot --headless --export-release Web web/index.html 2>&1 | tee -a log.txt
+          if grep -E "SCRIPT ERROR|Parse Error" log.txt; then exit 1; fi
+          test -f web/index.html
+          cp net.js web/
+          sed -i 's#</head>#<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script><script src="net.js"></script></head>#' web/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deploy
+        uses: actions/deploy-pages@v4
